@@ -302,6 +302,7 @@ static enum net_verdict ipv4_route_packet(struct net_pkt *pkt,
 		return NET_OK;
 	}
 
+	iface = net_pkt_iface(pkt);
 	if (net_if_ipv4_addr_onlink(&iface, &dst_ip)) {
 		ret = net_route_packet_if(pkt, iface);
 		if (ret < 0) {
