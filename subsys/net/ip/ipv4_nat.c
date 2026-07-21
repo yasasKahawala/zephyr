@@ -10,6 +10,8 @@ LOG_MODULE_DECLARE(net_ipv4, CONFIG_NET_IPV4_LOG_LEVEL);
 #include <zephyr/net/ipv4_nat.h>
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/net_pkt_filter.h>
+#include <zephyr/net/ethernet.h>
+#include <zephyr/net/virtual.h>
 #include <zephyr/net/icmp.h>
 #include "net_private.h"
 #include "icmpv4.h"
@@ -326,6 +328,45 @@ static void conn_track_scan_expire(void)
 	}
 }
 
+static bool is_ethernet_based_iface(struct net_if *iface)
+{
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
+		return true;
+	}
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE)
+	/* Virtual interface that's an ethernet bridge */
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL)) {
+		enum virtual_interface_caps caps;
+
+		caps = net_virtual_get_iface_capabilities(iface);
+		if (caps & VIRTUAL_INTERFACE_BRIDGE) {
+			return true;
+		}
+	}
+#endif
+
+	return false;
+}
+
+/* Helper to setup link-layer addresses when switching to an ethernet-based interface */
+static void setup_ll_addr_for_iface(struct net_pkt *pkt, struct net_if *new_iface)
+{
+	if (is_ethernet_based_iface(new_iface)) {
+		struct net_linkaddr *ll_addr = net_if_get_link_addr(new_iface);
+
+		/* Set the source link-layer address to the new interface's MAC */
+		if (ll_addr && ll_addr->len > 0) {
+			net_linkaddr_set(net_pkt_lladdr_src(pkt), ll_addr->addr, ll_addr->len);
+		}
+
+		/* Clear destination - ethernet layer should resolve via ARP if needed */
+		net_pkt_lladdr_dst(pkt)->len = 0;
+
+		net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IP);
+	}
+}
+
 /* change pkt src from original tuple src addr to local iface addr */
 static void do_snat(struct net_pkt *pkt,
 		    struct net_ipv4_hdr *iphdr,
@@ -372,6 +413,7 @@ static void do_snat(struct net_pkt *pkt,
 
 	/* update target iface */
 	net_pkt_set_iface(pkt, entry->iface[NET_NAT_DIR_REPLY]);
+	setup_ll_addr_for_iface(pkt, entry->iface[NET_NAT_DIR_REPLY]);
 }
 
 /* change pkt dst from local iface addr to original tuple src addr */
@@ -420,6 +462,7 @@ static void do_dnat(struct net_pkt *pkt,
 
 	/* update target iface */
 	net_pkt_set_iface(pkt, entry->iface[NET_NAT_DIR_ORIGIN]);
+	setup_ll_addr_for_iface(pkt, entry->iface[NET_NAT_DIR_ORIGIN]);
 }
 
 /* iptable rule management */
@@ -676,7 +719,12 @@ static bool ipv4_nat_process(struct npf_test *test, struct net_pkt *pkt)
 
 	do_snat(pkt, iphdr, l4hdr, entry);
 match:
-	net_pkt_lladdr_clear(pkt);
+	/* Only clear link-layer addresses if not already set up for ethernet.
+	 * The setup_ll_addr_for_iface() calls in do_snat/do_dnat handle ethernet.
+	 */
+	if (!is_ethernet_based_iface(net_pkt_iface(pkt))) {
+		net_pkt_lladdr_clear(pkt);
+	}
 	net_pkt_cursor_restore(pkt, &backup);
 	return true;
 no_match:
