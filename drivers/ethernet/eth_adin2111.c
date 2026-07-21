@@ -1143,7 +1143,7 @@ static int eth_adin2111_set_promiscuous(const struct device *dev, const uint16_t
 		return -EINVAL;
 	}
 
-	fwd_mask = port_idx ? ADIN2111_CONFIG2_P2_FWD_UNK2HOST : ADIN2111_CONFIG2_P1_FWD_UNK2HOST;
+	fwd_mask = port_idx ? ADIN2111_CONFIG2_P2_FWD_UNK2P1 : ADIN2111_CONFIG2_P1_FWD_UNK2P2;
 
 	return eth_adin2111_reg_update(dev, ADIN2111_CONFIG2, fwd_mask, enable ? fwd_mask : 0);
 }
