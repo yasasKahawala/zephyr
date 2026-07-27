@@ -67,7 +67,7 @@ static int lan865x_mac_rxtx_control(const struct device *dev, bool en)
 static int lan865x_enable_sync(const struct device *dev)
 {
 	struct lan865x_data *ctx = dev->data;
-	uint32_t val;
+	uint32_t val, ftr;
 	int ret;
 
 	ret = oa_tc6_reg_read(ctx->tc6, OA_CONFIG0, &val);
@@ -80,7 +80,21 @@ static int lan865x_enable_sync(const struct device *dev)
 		return ret;
 	}
 
-	return lan865x_mac_rxtx_control(dev, LAN865x_MAC_TXRX_ON);
+	ret = lan865x_mac_rxtx_control(dev, LAN865x_MAC_TXRX_ON);
+	if (ret) {
+		return ret;
+	}
+
+	/* Read initial status to populate txc (transmit credits) */
+	ret = oa_tc6_read_status(ctx->tc6, &ftr);
+	if (ret) {
+		return ret;
+	}
+
+	LOG_DBG("Initial status: txc=%d, rca=%d, sync=%d",
+		ctx->tc6->txc, ctx->tc6->rca, ctx->tc6->sync);
+
+	return 0;
 }
 
 static void lan865x_iface_init(struct net_if *iface)
@@ -389,6 +403,8 @@ static int lan865x_init(const struct device *dev)
 		LOG_ERR("Interrupt GPIO device %s is not ready", cfg->interrupt.port->name);
 		return -ENODEV;
 	}
+
+	k_msleep(10);
 
 	/* Check SPI communication after reset */
 	ret = lan865x_check_spi(dev);
