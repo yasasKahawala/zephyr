@@ -160,6 +160,18 @@ bool net_route_ipv4_get_info(struct net_if *iface,
 {
 	struct net_if_router *router;
 
+	/* MULTICAST FIX: Multicast addresses (224.0.0.0/4) should never be
+	 * routed through a gateway - they are always link-local and sent
+	 * directly on the interface. This prevents ARP lookups for the gateway
+	 * when sending to multicast addresses like mDNS (224.0.0.251).
+	 */
+	if (net_ipv4_is_addr_mcast(dst)) {
+		NET_DBG("Destination is multicast - sending directly (no gateway)");
+		*route = NULL;
+		*nexthop = (struct net_in_addr *)dst;
+		return false; /* No routing needed for multicast */
+	}
+
 	*route = net_route_ipv4_lookup(iface, dst);
 	if (*route != NULL) {
 		*nexthop = net_route_ipv4_get_nexthop(*route);

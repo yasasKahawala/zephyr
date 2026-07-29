@@ -396,10 +396,19 @@ int net_arp_prepare(struct net_pkt *pkt,
 				  net_ipv4_is_ll_addr_raw(NET_IPV4_HDR(pkt)->dst);
 	}
 
+	/* MULTICAST FIX: Multicast addresses should never be routed through
+	 * a gateway. They are always sent directly to the multicast address
+	 * for link-local delivery. This prevents ARP resolution of the gateway
+	 * for multicast destinations like mDNS (224.0.0.251).
+	 */
+	if (net_ipv4_is_addr_mcast(request_ip)) {
+		addr = request_ip;
+		NET_DBG("Multicast destination - sending directly (no gateway)");
+	}
 	/* Is the destination in the local network, if not route via
 	 * the gateway address.
 	 */
-	if (!current_ip && !is_ipv4_ll_used &&
+	else if (!current_ip && !is_ipv4_ll_used &&
 	    !net_if_ipv4_addr_mask_cmp(net_pkt_iface(pkt), request_ip)) {
 		struct net_if_ipv4 *ipv4 = net_pkt_iface(pkt)->config.ip.ipv4;
 

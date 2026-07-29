@@ -10,6 +10,7 @@
 LOG_MODULE_REGISTER(net_eth_bridge, CONFIG_NET_ETHERNET_BRIDGE_LOG_LEVEL);
 
 #include <ctype.h>
+#include <string.h>
 
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_l2.h>
@@ -489,8 +490,41 @@ static struct net_pkt *bridge_resolve_local_dst(struct net_if *bridge, struct ne
 		return pkt;
 	}
 
-	ret = net_arp_prepare(pkt, (struct net_in_addr *)NET_IPV4_HDR(pkt)->dst,
-			      NULL, &arp_pkt);
+	/* MULTICAST FIX: IPv4 multicast addresses (224.0.0.0/4) map directly
+	 * to multicast MAC addresses without ARP. RFC 1112 defines the mapping:
+	 * Ethernet multicast MAC = 01:00:5e:0x:xx:xx where the lower 23 bits
+	 * come from the IP address.
+	 */
+	struct net_in_addr *dst_ip = (struct net_in_addr *)NET_IPV4_HDR(pkt)->dst;
+	if (net_ipv4_is_addr_mcast(dst_ip)) {
+		uint8_t multicast_mac[6];
+		struct net_linkaddr *lladdr_dst = net_pkt_lladdr_dst(pkt);
+
+		/* Map IPv4 multicast to Ethernet multicast MAC per RFC 1112:
+		 * 01:00:5e:0[23 bits from IP]
+		 */
+		multicast_mac[0] = 0x01;
+		multicast_mac[1] = 0x00;
+		multicast_mac[2] = 0x5e;
+		multicast_mac[3] = dst_ip->s4_addr[1] & 0x7f; /* Clear high bit */
+		multicast_mac[4] = dst_ip->s4_addr[2];
+		multicast_mac[5] = dst_ip->s4_addr[3];
+
+		memcpy(lladdr_dst->addr, multicast_mac, sizeof(multicast_mac));
+		lladdr_dst->len = sizeof(multicast_mac);
+		lladdr_dst->type = NET_LINK_ETHERNET;
+
+		NET_DBG("Multicast %d.%d.%d.%d -> MAC %02x:%02x:%02x:%02x:%02x:%02x",
+			dst_ip->s4_addr[0], dst_ip->s4_addr[1],
+			dst_ip->s4_addr[2], dst_ip->s4_addr[3],
+			multicast_mac[0], multicast_mac[1],
+			multicast_mac[2], multicast_mac[3],
+			multicast_mac[4], multicast_mac[5]);
+
+		return pkt;
+	}
+
+	ret = net_arp_prepare(pkt, dst_ip, NULL, &arp_pkt);
 	switch (ret) {
 	case NET_ARP_COMPLETE:
 		/* Destination link address is now filled in pkt. */
