@@ -245,36 +245,84 @@ int setup_dst_addr(int sock, net_sa_family_t family,
 {
 	int ret;
 
-	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
-		if ((src != NULL) && (net_sin(src)->sin_port != net_htons(MDNS_LISTEN_PORT))) {
-			memcpy(dst, src, src_len);
-			*dst_len = src_len;
-		} else {
-			create_ipv4_addr(net_sin(dst));
-			*dst_len = sizeof(struct net_sockaddr_in);
+	/* MDNS TEST: Send to MULTICAST IP but with source PORT
+	 *
+	 * ISSUE: Request comes from ephemeral port (e.g. 53074) and response goes to
+	 * multicast 224.0.0.251:5353. The socket on ephemeral port might not receive
+	 * because it's listening on port 53074, not 5353.
+	 *
+	 * TEST: Send to MULTICAST IP (224.0.0.251) but with SOURCE PORT (53074)
+	 * This tests if the issue is:
+	 * - Port mismatch: socket on 53074 can't receive packets to port 5353
+	 * - Multicast group: socket needs to join multicast on its own port
+	 *
+	 * Expected: 224.0.0.251:53074 (multicast IP, source port)
+	 *
+	 * TO REVERT TO STANDARD (port 5353): Set #if 0 below
+	 */
 
-			ret = set_ttl_hop_limit(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_TTL, 255);
-			if (ret < 0) {
-				NET_DBG("Cannot set %s multicast %s (%d)", "IPv4", "TTL", ret);
-			}
+#if 0  /* SET TO 0 TO USE PORT 5353, 1 TO USE SOURCE PORT */
+	/******************** TEST MODE: Multicast IP + Source Port ********************/
+	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
+		/* Use multicast IP but preserve source port */
+		create_ipv4_addr(net_sin(dst));  // Sets 224.0.0.251:5353
+
+		if ((src != NULL) && (net_sin(src)->sin_port != net_htons(MDNS_LISTEN_PORT))) {
+			/* Override port with source port */
+			net_sin(dst)->sin_port = net_sin(src)->sin_port;
+			NET_DBG("Sending to MULTICAST IP with SOURCE PORT: 224.0.0.251:%d",
+				ntohs(net_sin(src)->sin_port));
+		}
+
+		*dst_len = sizeof(struct net_sockaddr_in);
+
+		ret = set_ttl_hop_limit(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_TTL, 255);
+		if (ret < 0) {
+			NET_DBG("Cannot set %s multicast %s (%d)", "IPv4", "TTL", ret);
 		}
 	} else if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
-		if ((src != NULL) && (net_sin6(src)->sin6_port != net_htons(MDNS_LISTEN_PORT))) {
-			memcpy(dst, src, src_len);
-			*dst_len = src_len;
-		} else {
-			create_ipv6_addr(net_sin6(dst));
-			*dst_len = sizeof(struct net_sockaddr_in6);
+		/* Use multicast IP but preserve source port */
+		create_ipv6_addr(net_sin6(dst));  // Sets ff02::fb:5353
 
-			ret = set_ttl_hop_limit(sock, NET_IPPROTO_IPV6,
-						ZSOCK_IPV6_MULTICAST_HOPS, 255);
-			if (ret < 0) {
-				NET_DBG("Cannot set %s multicast %s (%d)", "IPv6", "hoplimit", ret);
-			}
+		if ((src != NULL) && (net_sin6(src)->sin6_port != net_htons(MDNS_LISTEN_PORT))) {
+			/* Override port with source port */
+			net_sin6(dst)->sin6_port = net_sin6(src)->sin6_port;
+		}
+
+		*dst_len = sizeof(struct net_sockaddr_in6);
+
+		ret = set_ttl_hop_limit(sock, NET_IPPROTO_IPV6,
+					ZSOCK_IPV6_MULTICAST_HOPS, 255);
+		if (ret < 0) {
+			NET_DBG("Cannot set %s multicast %s (%d)", "IPv6", "hoplimit", ret);
 		}
 	} else {
 		return -EPFNOSUPPORT;
 	}
+#else
+	/******************** STANDARD MODE: Multicast IP + Port 5353 ********************/
+	/* Always send multicast responses to 224.0.0.251:5353 per RFC 6762 */
+	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
+		create_ipv4_addr(net_sin(dst));
+		*dst_len = sizeof(struct net_sockaddr_in);
+
+		ret = set_ttl_hop_limit(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_TTL, 255);
+		if (ret < 0) {
+			NET_DBG("Cannot set %s multicast %s (%d)", "IPv4", "TTL", ret);
+		}
+	} else if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
+		create_ipv6_addr(net_sin6(dst));
+		*dst_len = sizeof(struct net_sockaddr_in6);
+
+		ret = set_ttl_hop_limit(sock, NET_IPPROTO_IPV6,
+					ZSOCK_IPV6_MULTICAST_HOPS, 255);
+		if (ret < 0) {
+			NET_DBG("Cannot set %s multicast %s (%d)", "IPv6", "hoplimit", ret);
+		}
+	} else {
+		return -EPFNOSUPPORT;
+	}
+#endif
 
 	return 0;
 }

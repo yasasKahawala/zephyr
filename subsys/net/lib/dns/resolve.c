@@ -878,6 +878,56 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 
 		ctx->servers[i].sock = ret;
 
+		/* MDNS FIX: Bind to port 5353 with SO_REUSEPORT for mDNS
+		 * mDNS queries should be sent from port 5353, not ephemeral ports.
+		 * This allows responses to 224.0.0.251:5353 to be received by
+		 * all sockets bound to that port (with SO_REUSEPORT).
+		 */
+		if (IS_ENABLED(CONFIG_MDNS_RESOLVER) && ctx->servers[i].is_mdns) {
+			/* Enable SO_REUSEADDR and SO_REUSEPORT */
+			int optval = 1;
+			ret = zsock_setsockopt(ctx->servers[i].sock, SOL_SOCKET, SO_REUSEADDR,
+					       &optval, sizeof(optval));
+			if (ret < 0) {
+				NET_WARN("Failed to set SO_REUSEADDR on mDNS socket: %d", errno);
+			}
+
+			ret = zsock_setsockopt(ctx->servers[i].sock, SOL_SOCKET, SO_REUSEPORT,
+					       &optval, sizeof(optval));
+			if (ret < 0) {
+				NET_WARN("Failed to set SO_REUSEPORT on mDNS socket: %d", errno);
+			}
+
+			/* Bind to local address (with port 5353) */
+			ret = zsock_bind(ctx->servers[i].sock, local_addr, addr_len);
+			if (ret < 0) {
+				NET_ERR("Failed to bind mDNS socket to port 5353: %d", errno);
+			} else {
+				NET_DBG("Bound mDNS socket to port 5353");
+			}
+
+			/* Join multicast group on ALL interfaces
+			 * CRITICAL: Do NOT specify if_index here! Multicast packets may
+			 * arrive on physical ports (member interfaces) rather than the
+			 * bridge interface. By setting imr_ifindex=0, the socket receives
+			 * multicast from ANY interface.
+			 */
+			if (ctx->servers[i].dns_server.sa_family == NET_AF_INET) {
+				struct ip_mreqn mreq = {0};
+				mreq.imr_multiaddr = net_sin(&ctx->servers[i].dns_server)->sin_addr;
+				mreq.imr_address.s_addr = htonl(INADDR_ANY);
+				mreq.imr_ifindex = 0;  /* 0 = receive on ANY interface */
+
+				ret = zsock_setsockopt(ctx->servers[i].sock, IPPROTO_IP,
+						       IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq));
+				if (ret < 0) {
+					NET_WARN("Failed to join mDNS multicast group: %d", errno);
+				} else {
+					NET_DBG("Joined mDNS multicast group on ALL interfaces (if_index=0)");
+				}
+			}
+		}
+
 		/* Try to bind to the interface if it is set */
 		if (ctx->servers[i].if_index > 0) {
 			ret = bind_to_iface(ctx->servers[i].sock,
