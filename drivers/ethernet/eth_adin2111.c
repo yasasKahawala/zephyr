@@ -321,15 +321,17 @@ int eth_adin2111_oa_data_read(const struct device *dev, const uint16_t port_idx)
 		ctx->scur += len;
 
 		if (ftr & ADIN2111_OA_DATA_FTR_EV) {
-			pkt = net_pkt_rx_alloc_with_buffer(iface, CONFIG_ETH_ADIN2111_BUFFER_SIZE,
+			/* Allocate only the actual frame size (minus CRC32) instead of max buffer */
+			uint16_t frame_size = ctx->scur - sizeof(uint32_t);
+			pkt = net_pkt_rx_alloc_with_buffer(iface, frame_size,
 							   NET_AF_UNSPEC, 0,
 							   K_MSEC(CONFIG_ETH_ADIN2111_TIMEOUT));
 			if (!pkt) {
-				LOG_ERR("OA RX: cannot allocate packet space, skipping.");
+				LOG_ERR("OA RX: cannot allocate packet space (%u bytes), skipping.", frame_size);
 				return -ENOMEM;
 			}
 			/* Skipping CRC32 */
-			ret = net_pkt_write(pkt, ctx->buf, ctx->scur - sizeof(uint32_t));
+			ret = net_pkt_write(pkt, ctx->buf, frame_size);
 			if (ret < 0) {
 				net_pkt_unref(pkt);
 				LOG_ERR("Failed to write pkt, scur %d, err %d", ctx->scur, ret);
