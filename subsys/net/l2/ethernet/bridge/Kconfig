@@ -101,6 +101,12 @@ config NET_ETHERNET_BRIDGE_FDB_MAX_ENTRIES
 	help
 	  How many FDB (Forwarding database) entries supported.
 
+config NET_ETHERNET_BRIDGE_DISABLE_MULTICAST_FORWARDING
+	bool "Disable software multicast forwarding"
+	default n
+	help
+	  Disable software multicast forwarding in the Ethernet bridge.
+
 module = NET_ETHERNET_BRIDGE
 module-dep = NET_LOG
 module-str = Log level for Ethernet Bridging

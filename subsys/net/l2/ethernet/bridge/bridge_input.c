@@ -156,14 +156,21 @@ enum net_verdict eth_bridge_input_process(struct net_if *iface, struct net_pkt *
 		return NET_CONTINUE;
 	}
 
-	if (net_eth_is_addr_broadcast(dst_addr) || net_eth_is_addr_multicast(dst_addr)) {
+	bool is_multicast = net_eth_is_addr_multicast(dst_addr);
+	if (net_eth_is_addr_broadcast(dst_addr) || is_multicast) {
 		/* Handle broadcast and multicast */
 
-		/* Forward broadcast/multicast packets */
-		if (eth_bridge_forward(bridge, iface, pkt) < 0) {
-			LOG_ERR("Failed to forward broadcast/multicast pkt %p from iface %p to "
-				"bridge %p",
-				pkt, iface, bridge);
+		/* Skip software forwarding of multicast when hardware switch handles it */
+		if (!IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_DISABLE_MULTICAST_FORWARDING) ||
+		    !is_multicast) {
+			/* Forward broadcast/multicast packets */
+			if (eth_bridge_forward(bridge, iface, pkt) < 0) {
+				LOG_ERR("Failed to forward broadcast/multicast pkt %p from iface %p to "
+					"bridge %p",
+					pkt, iface, bridge);
+			}
+		} else {
+			NET_DBG("Skipping software multicast forward (hardware handles it)");
 		}
 
 		/* Check if the packet should also be handled locally */
