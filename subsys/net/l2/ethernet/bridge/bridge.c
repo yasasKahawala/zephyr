@@ -490,12 +490,30 @@ static struct net_pkt *bridge_resolve_local_dst(struct net_if *bridge, struct ne
 		return pkt;
 	}
 
+	struct net_in_addr *dst_ip = (struct net_in_addr *)NET_IPV4_HDR(pkt)->dst;
+
+	/* Handle IPv4 broadcast address (255.255.255.255).
+	 * DHCP and other protocols use broadcast which should be sent to
+	 * ff:ff:ff:ff:ff:ff without ARP resolution.
+	 */
+	if (dst_ip->s_addr == htonl(INADDR_BROADCAST)) {
+		struct net_linkaddr *lladdr_dst = net_pkt_lladdr_dst(pkt);
+		static const uint8_t broadcast_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+
+		memcpy(lladdr_dst->addr, broadcast_mac, sizeof(broadcast_mac));
+		lladdr_dst->len = sizeof(broadcast_mac);
+		lladdr_dst->type = NET_LINK_ETHERNET;
+
+		NET_DBG("Broadcast 255.255.255.255 -> MAC ff:ff:ff:ff:ff:ff");
+
+		return pkt;
+	}
+
 	/* MULTICAST FIX: IPv4 multicast addresses (224.0.0.0/4) map directly
 	 * to multicast MAC addresses without ARP. RFC 1112 defines the mapping:
 	 * Ethernet multicast MAC = 01:00:5e:0x:xx:xx where the lower 23 bits
 	 * come from the IP address.
 	 */
-	struct net_in_addr *dst_ip = (struct net_in_addr *)NET_IPV4_HDR(pkt)->dst;
 	if (net_ipv4_is_addr_mcast(dst_ip)) {
 		uint8_t multicast_mac[6];
 		struct net_linkaddr *lladdr_dst = net_pkt_lladdr_dst(pkt);
