@@ -75,6 +75,17 @@ int eth_bridge_fdb_del(struct net_eth_addr *mac, struct net_if *iface);
 int eth_bridge_fdb_del_iface(struct net_if *iface);
 
 /**
+ * @brief Lookup an FDB entry by MAC address
+ *
+ * @param mac MAC address to lookup
+ * @param bridge Bridge interface to search within
+ * @return Interface pointer if found, NULL otherwise
+ *
+ * @note This function is thread-safe and acquires the FDB lock internally.
+ */
+struct net_if *eth_bridge_fdb_lookup(struct net_eth_addr *mac, struct net_if *bridge);
+
+/**
  * @brief Callback function type for iterating over FDB entries
  *
  * @param entry Pointer to the current FDB entry being processed

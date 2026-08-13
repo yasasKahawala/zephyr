@@ -201,6 +201,15 @@ enum net_verdict eth_bridge_input_process(struct net_if *iface, struct net_pkt *
 	 */
 	if (verdict == NET_CONTINUE) {
 		LOG_DBG("Processing pkt %p locally on bridge %p from iface %p", pkt, bridge, iface);
+
+// Get src link address and add to FDB
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_FDB) && defined(CONFIG_NET_ETHERNET_BRIDGE_FDB_AUTO_LEARN)
+		struct net_linkaddr *src_linkaddr = net_pkt_lladdr_src(pkt);
+		if (src_linkaddr != NULL && src_linkaddr->len == NET_ETH_ADDR_LEN) {
+			struct net_eth_addr *src_mac = (struct net_eth_addr *)(src_linkaddr->addr);
+			eth_bridge_fdb_add(src_mac, iface);
+		}
+#endif
 		*dst_iface = bridge;
 	}
 

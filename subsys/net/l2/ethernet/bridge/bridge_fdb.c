@@ -177,6 +177,30 @@ int eth_bridge_fdb_del_iface(struct net_if *iface)
 	return 0;
 }
 
+struct net_if *eth_bridge_fdb_lookup(struct net_eth_addr *mac, struct net_if *bridge)
+{
+	struct eth_bridge_fdb_entry *entry;
+	struct net_if *result = NULL;
+
+	if (mac == NULL || bridge == NULL) {
+		return NULL;
+	}
+
+	k_mutex_lock(&fdb_lock, K_FOREVER);
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&fdb_entries, entry, node) {
+		if (memcmp(&entry->mac, mac, sizeof(struct net_eth_addr)) == 0) {
+			if (net_eth_get_bridge(net_if_l2_data(entry->iface)) == bridge) {
+				result = entry->iface;
+				break;
+			}
+		}
+	}
+
+	k_mutex_unlock(&fdb_lock);
+	return result;
+}
+
 void eth_bridge_fdb_foreach(eth_bridge_fdb_entry_cb_t cb, void *user_data)
 {
 	struct eth_bridge_fdb_entry *entry, *tmp;

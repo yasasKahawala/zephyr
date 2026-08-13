@@ -571,7 +571,8 @@ static struct net_pkt *bridge_resolve_local_dst(struct net_if *bridge, struct ne
 }
 
 /*
- * For direct TX, send pkt to all ifaces.
+ * For direct TX, consult FDB first, then send to specific iface if known.
+ * If destination unknown (not in FDB), send pkt to all ifaces (flood).
  * For forward TX (pkt from an original iface), send to all other ifaces.
  */
 static enum net_verdict bridge_iface_send_process(struct net_if *iface,
@@ -581,6 +582,8 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 	struct net_if *orig_iface;
 	struct net_pkt *send_pkt;
 	int fwd_iface_num = 0;
+	struct net_if *fdb_iface = NULL;
+	bool is_bcast_mcast = false;
 
 	/* Resolve the destination link address of locally originated IPv4
 	 * traffic before flooding, otherwise the Ethernet layer defaults it to
@@ -597,9 +600,30 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 
 	orig_iface = net_pkt_orig_iface(pkt);
 
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_FDB) && defined(CONFIG_NET_ETHERNET_BRIDGE_FDB_TX_LOOKUP)
+	/* For locally originated packets (not forwarded), check FDB first */
+	if (orig_iface == NULL) {
+		struct net_linkaddr *lladdr = net_pkt_lladdr_dst(pkt);
+
+		if (lladdr != NULL && lladdr->len == NET_ETH_ADDR_LEN) {
+			struct net_eth_addr *dst_mac = (struct net_eth_addr *)lladdr->addr;
+
+			/* Check if broadcast or multicast */
+			if (net_eth_is_addr_broadcast(dst_mac) ||
+			    net_eth_is_addr_multicast(dst_mac)) {
+				is_bcast_mcast = true;
+			} else {
+				/* Unicast - lookup in FDB */
+				fdb_iface = eth_bridge_fdb_lookup(dst_mac, iface);
+			}
+		}
+	}
+#endif
+
 	/* Get interface number to forward */
 	ARRAY_FOR_EACH(ctx->eth_iface, i) {
-		if (ctx->eth_iface[i] != NULL && ctx->eth_iface[i] != orig_iface) {
+		if (ctx->eth_iface[i] != NULL && ctx->eth_iface[i] != orig_iface &&
+		    (fdb_iface == NULL || is_bcast_mcast || ctx->eth_iface[i] == fdb_iface)) {
 			/* Skip it if not up */
 			if (!net_if_flag_is_set(ctx->eth_iface[i], NET_IF_UP)) {
 				continue;
@@ -608,9 +632,10 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 		}
 	}
 
-	/* Forward pkt to other interfaces */
+	/* Forward pkt to specific interface (if in FDB) or all interfaces (flood) */
 	ARRAY_FOR_EACH(ctx->eth_iface, i) {
-		if (ctx->eth_iface[i] != NULL && ctx->eth_iface[i] != orig_iface) {
+		if (ctx->eth_iface[i] != NULL && ctx->eth_iface[i] != orig_iface &&
+		    (fdb_iface == NULL || is_bcast_mcast || ctx->eth_iface[i] == fdb_iface)) {
 			/* Skip it if not up */
 			if (!net_if_flag_is_set(ctx->eth_iface[i], NET_IF_UP)) {
 				continue;

@@ -101,6 +101,27 @@ config NET_ETHERNET_BRIDGE_FDB_MAX_ENTRIES
 	help
 	  How many FDB (Forwarding database) entries supported.
 
+config NET_ETHERNET_BRIDGE_FDB_AUTO_LEARN
+	bool "Automatic FDB learning from incoming packets"
+	depends on NET_ETHERNET_BRIDGE_FDB
+	default n
+	help
+	  Enables automatic learning of source MAC addresses from incoming
+	  packets and populating them into the FDB (Forwarding database).
+	  When enabled, the bridge automatically adds entries to the FDB
+	  based on the source MAC addresses of received frames.
+
+config NET_ETHERNET_BRIDGE_FDB_TX_LOOKUP
+	bool "Use FDB lookup for bridge-originated packets"
+	depends on NET_ETHERNET_BRIDGE_FDB
+	default n
+	help
+	  Enables FDB (Forwarding database) lookup for packets originated
+	  by the bridge interface itself. When enabled, unicast packets
+	  generated locally by the bridge are sent only to the interface
+	  where the destination MAC is known (from FDB), instead of flooding
+	  to all bridged interfaces. Improves efficiency for bridge TX path.
+
 config NET_ETHERNET_BRIDGE_DISABLE_MULTICAST_FORWARDING
 	bool "Disable software multicast forwarding"
 	default n
